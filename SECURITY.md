@@ -225,4 +225,4 @@ jämförelse gjorde vi modelljämförelsen i sektion 3, som säger mer.
 
 ---
 
-*Signatur: [Teamnamn], [Datum]*
+*Signatur: M4K Gang*
