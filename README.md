@@ -1,14 +1,15 @@
-# Nätverksanomali-detektor
+# ML-baserad nätverksanomali-detektor
 
-Gruppprojekt: ML-baserad detektion av avvikande nätverksflöden.
+Grupprojekt av M4K Gang, Chas Academy 2026.
 
-Projektet genererar reproducerbar syntetisk nätverksdata, jämför tre
-klassificeringsmodeller, testar adversarial evasion och skickar modellens
-attackprediktioner vidare som SIEM/SOAR-alerts.
+Projektet klassificerar syntetiska nätverksflöden som normal trafik eller
+attack. Lösningen omfattar datagenerering, jämförelse av tre ML-modeller,
+adversarial robusthetstest och vidarebefordran av attacker till SIEM/SOAR via
+syslog eller webhook.
 
-## Snabbstart
+## Installation och körning
 
-Kör från repo-roten i Bash:
+Kör följande från projektets rotkatalog i Bash:
 
 ```bash
 python3 -m venv venv
@@ -19,69 +20,65 @@ python attack.py
 python siem_alert.py --predict-sample port_scan --format json
 ```
 
-`train.py` sparar den valda modellen som `model.joblib`, mätvärden som JSON och
-två figurer i `docs/results/`. `attack.py` sparar robusthetsresultat i samma
-mapp. Modellfilen är lokal och ignoreras av Git.
+`train.py` skapar den lokala modellfilen `model.joblib`. Modellfilen ignoreras
+av Git och ska genereras lokalt, inte delas mellan användare.
 
-## Systemflöde
+## Arkitektur
 
 ```text
 generate_data.py
         |
         v
-train.py -> model.joblib + metrics + figures
+train.py -> model.joblib + mätvärden + figurer
         |                 |
         v                 v
 attack.py             siem_alert.py
-robusthetstest        prediction -> syslog/webhook
+robusthetstest        prediktion -> syslog/webhook
 ```
 
-## Data
+## Dataset
 
-Datasetet innehåller 2 000 flöden:
+Datasetet består av 2 000 reproducerbara nätverksflöden:
 
-- 1 400 normala
-- 300 portskanningar
-- 180 DDoS-flöden
-- 120 flöden för lateral förflyttning
+| Trafiktyp | Antal |
+|---|---:|
+| Normal | 1 400 |
+| Portskanning | 300 |
+| DDoS | 180 |
+| Lateral förflyttning | 120 |
 
-Modellen använder tio features: `duration`, `src_bytes`, `dst_bytes`,
-`packet_count`, `packet_rate`, `distinct_ports`, `failed_conn_ratio`, `proto`,
-`ttl_mean` och `inter_arrival_time`. Fast seed `42` ger samma data och split
-vid varje körning.
+Tio features används: `duration`, `src_bytes`, `dst_bytes`, `packet_count`,
+`packet_rate`, `distinct_ports`, `failed_conn_ratio`, `proto`, `ttl_mean` och
+`inter_arrival_time`. Seed `42` används för reproducerbarhet.
 
 ## Modellresultat
 
-Tre metoder jämförs med 5-fold cross-validation och hyperparameter-tuning:
+Modellerna utvärderas med stratifierad train/test-delning, femfaldig
+cross-validation och hyperparameter-tuning.
 
-| Modell | Test accuracy | Precision attack | Recall attack | F1 attack |
+| Modell | Accuracy | Precision attack | Recall attack | F1 attack |
 |---|---:|---:|---:|---:|
 | Random Forest | 0,9600 | 0,9815 | 0,8833 | 0,9298 |
 | Gradient Boosting | 0,9450 | 0,9298 | 0,8833 | 0,9060 |
 | Logistic Regression | 0,9150 | 0,9135 | 0,7917 | 0,8482 |
 
-Random Forest väljs eftersom den har högst cross-validerad F1. Se
-[`docs/results/model_metrics.json`](docs/results/model_metrics.json),
-[`docs/results/confusion_matrix.png`](docs/results/confusion_matrix.png) och
-[`docs/results/model_comparison.png`](docs/results/model_comparison.png).
+Random Forest väljs eftersom modellen har högst cross-validerad F1.
 
 ## Robusthet
 
-`attack.py` utgår från ett korrekt detekterat portscan-flöde.
+`attack.py` testar adversarial evasion mot ett korrekt klassificerat
+portskanningsflöde:
 
-- Den enkla demon flippar Random Forest till normal efter fem perturbationssteg.
-- Ingen enskild feature räcker för att flippa modellen.
-- Kombinerad perturbation flippar modellen vid 47,5 % mot normalvärden.
-- Logistic Regression flippar vid 40,0 %, Random Forest vid 47,5 % och
-  Gradient Boosting vid 49,0 %.
+- den stegvisa demon flippar Random Forest till normal efter fem steg,
+- ingen enskild feature flippar modellen inom testintervallet,
+- kombinerad perturbation flippar Random Forest vid 47,5 % mot normalvärden,
+- Logistic Regression flippar vid 40,0 % och Gradient Boosting vid 49,0 %.
 
-Resultaten finns i
-[`docs/results/robustness_metrics.json`](docs/results/robustness_metrics.json)
-och analysen i [`SECURITY.md`](SECURITY.md).
+Den fullständiga analysen finns i [SECURITY.md](SECURITY.md).
 
 ## SIEM/SOAR
 
-Klassificera ett riktigt genererat flöde med den sparade modellen:
+Klassificera ett attackflöde och ett normalflöde:
 
 ```bash
 python siem_alert.py --predict-sample port_scan --format json
@@ -95,57 +92,41 @@ python siem_alert.py --predict-sample port_scan \
   --syslog-host 127.0.0.1 --syslog-port 5514
 ```
 
-Skicka samma alert till en webhook:
+Skicka en attackalert via HTTP-webhook:
 
 ```bash
 python siem_alert.py --predict-sample port_scan \
   --webhook-url http://127.0.0.1:8080/alert
 ```
 
-Normal trafik undertrycks och skickar ingen alert. Syslog och webhook verifieras
-med lokala end-to-end-tester.
+Normal trafik genererar ingen alert. Båda transporterna verifieras med lokala
+end-to-end-tester.
 
-## Test
+## Verifiering
 
 ```bash
 python -m unittest discover -s tests -v
 python -m py_compile generate_data.py train.py attack.py siem_alert.py
 ```
 
-## Projektfiler
+## Dokumentation
 
-- `generate_data.py`: dataset, features, attacktyper och brus.
-- `train.py`: modelljämförelse, tuning, mätvärden och figurer.
-- `attack.py`: evasion och systematiska robusthetstest.
-- `siem_alert.py`: modellprediktion, alertformat, syslog och webhook.
-- `SECURITY.md`: adversarial, poisoning och modellmanipulering.
-- `docs/technical_report.md`: teknisk rapport.
-- `docs/demo_plan.md`: live-demo och reservplan.
-- `docs/presentation_outline.md`: presentationsstruktur.
-- `docs/team_review_checklist.md`: granskning före merge till `main`.
+- [Teknisk rapport](docs/technical_report.md)
+- [Säkerhetsanalys](SECURITY.md)
+- [Teamets bidrag](docs/team_contributions.md)
+- [Demoplan](docs/demo_plan.md)
+- [Presentationsunderlag](docs/presentation_outline.md)
+- [Kontrollista före inlämning](docs/submission_checklist.md)
+- [Modellmätvärden](docs/results/model_metrics.json)
+- [Robusthetsmätvärden](docs/results/robustness_metrics.json)
 
-## Kravstatus
+## Uppfyllda krav
 
-### G
-
-- [x] Fungerande modell med accuracy över 0,85
-- [x] Accuracy, precision, recall och F1 dokumenterade
-- [x] Arkitektur, dataset, features och träningsprocess dokumenterade
-- [x] Säkerhetsanalys av egen modell
-- [x] Körbart train- och attackflöde för live-demo
-- [x] Meningsfulla commits från samtliga roller finns i historiken
-
-### VG
-
-- [x] Tre klassificeringsmetoder jämförs och motiveras
+- [x] Accuracy över 0,85 samt dokumenterad precision, recall och F1
+- [x] Teknisk dokumentation av arkitektur, data och träningsprocess
+- [x] Säkerhetsanalys av adversarial evasion, poisoning och modellmanipulering
+- [x] Jämförelse av tre ML-metoder
 - [x] Systematiskt adversarial robusthetstest
-- [x] Modell-till-SIEM/SOAR via syslog och webhook
-- [x] Reproducerbar kod med fast seed och relativa sökvägar
-
-### Före leverans
-
-- [ ] Teamet granskar `jonny`-branchen
-- [ ] Backup-video spelas in
-- [ ] Godkända ändringar mergas till `main`
-
-Demo Day är **16 juni 2026** och slutinlämningen är **19 juni 2026**.
+- [x] Modellkopplad SIEM/SOAR-integration
+- [x] Reproducerbar kodbas med fast seed och relativa sökvägar
+- [x] Automatiserade unit- och integrationstester

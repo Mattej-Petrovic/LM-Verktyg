@@ -1,4 +1,4 @@
-# Demo Plan
+# Demoplan
 
 ## Förberedelser
 
@@ -9,13 +9,13 @@ python -m unittest discover -s tests -v
 ```
 
 Ha `docs/results/confusion_matrix.png` och `model_comparison.png` öppna i VS
-Code. Demo Day är 16 juni 2026 och presentationen bör ta 10–15 minuter.
+Code. Presentationen bör ta 10–15 minuter.
 
 ## Live-flöde
 
 ### 1. Problem och data, 2 minuter
 
-Förklara normal trafik, port scan, DDoS och lateral movement. Visa att datasetet
+Förklara normal trafik, portskanning, DDoS och lateral förflyttning. Visa att datasetet
 har 2 000 flöden och tio features:
 
 ```bash
@@ -29,7 +29,8 @@ python train.py
 ```
 
 Lyft fram Random Forest: 0,9600 accuracy och 0,9298 F1 för attackklassen. Visa
-modelljämförelsen och confusion matrix i `docs/results/`.
+modelljämförelsen och confusion matrix i `docs/results/`. Förklara även att 14
+av 120 attacker missades.
 
 ### 3. Adversarial robusthet, 3 minuter
 
@@ -59,8 +60,8 @@ att normal trafik undertrycks. Syslog och webhook är verifierade i testerna.
 
 ### 5. Säkerhet och slutsats, 2 minuter
 
-Sammanfatta evasion, data poisoning, osäker `joblib`-deserialisering och
-begränsningen med syntetisk data.
+Sammanfatta adversarial evasion, data poisoning, osäker
+`joblib`-deserialisering och begränsningen med syntetisk data.
 
 ## Rollfördelning
 
@@ -72,4 +73,5 @@ begränsningen med syntetisk data.
 ## Backup
 
 Spela in exakt live-flödet ovan. Spara videon utanför Git och kontrollera ljud,
-terminalstorlek och att `model.joblib` har skapats innan inspelningen.
+terminalstorlek och att `model.joblib` har skapats innan inspelningen. Om en
+livekörning misslyckas kan videon användas som reserv.
