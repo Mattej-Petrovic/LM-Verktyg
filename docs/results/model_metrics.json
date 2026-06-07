@@ -1,0 +1,46 @@
+{
+  "seed": 42,
+  "samples": 2000,
+  "test_samples": 400,
+  "selected_model": "Random Forest",
+  "models": [
+    {
+      "name": "Random Forest",
+      "cv_f1": 0.9269138691444203,
+      "test_accuracy": 0.96,
+      "precision": 0.9814814814814815,
+      "recall": 0.8833333333333333,
+      "test_f1": 0.9298245614035088,
+      "mean_confidence": 0.931225,
+      "best_params": {
+        "clf__max_depth": null,
+        "clf__n_estimators": 100
+      }
+    },
+    {
+      "name": "Gradient Boosting",
+      "cv_f1": 0.9196429192094826,
+      "test_accuracy": 0.945,
+      "precision": 0.9298245614035088,
+      "recall": 0.8833333333333333,
+      "test_f1": 0.905982905982906,
+      "mean_confidence": 0.958479535060141,
+      "best_params": {
+        "clf__learning_rate": 0.1,
+        "clf__n_estimators": 200
+      }
+    },
+    {
+      "name": "Logistic Regression",
+      "cv_f1": 0.8104407181480248,
+      "test_accuracy": 0.915,
+      "precision": 0.9134615384615384,
+      "recall": 0.7916666666666666,
+      "test_f1": 0.8482142857142857,
+      "mean_confidence": 0.8832496116487164,
+      "best_params": {
+        "clf__C": 0.1
+      }
+    }
+  ]
+}
