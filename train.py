@@ -87,28 +87,81 @@ def build_candidates():
 
 
 def save_model_comparison(results):
-    """Save a compact comparison of test metrics for all candidate models."""
+    """Save a self-explanatory comparison of attack metrics."""
     names = [result["name"] for result in results]
+    precision_values = [result["precision"] for result in results]
+    recall_values = [result["recall"] for result in results]
+    f1_values = [result["test_f1"] for result in results]
     x = np.arange(len(names))
     width = 0.25
 
-    fig, ax = plt.subplots(figsize=(9, 5))
-    ax.bar(x - width, [result["precision"] for result in results], width, label="Precision")
-    ax.bar(x, [result["recall"] for result in results], width, label="Recall")
-    ax.bar(x + width, [result["test_f1"] for result in results], width, label="F1")
-    ax.set_title("Attack-class metrics by model")
-    ax.set_ylabel("Score")
+    fig, ax = plt.subplots(figsize=(11, 7))
+    precision_bars = ax.bar(
+        x - width,
+        precision_values,
+        width,
+        label="Precision",
+    )
+    recall_bars = ax.bar(
+        x,
+        recall_values,
+        width,
+        label="Recall",
+    )
+    f1_bars = ax.bar(
+        x + width,
+        f1_values,
+        width,
+        label="F1",
+    )
+    ax.set_title(
+        "Modelljämförelse för attackklassen\n"
+        "Högre värde är bättre. Random Forest har högst F1.",
+        fontweight="bold",
+    )
+    ax.set_ylabel("Andel korrekta klassificeringar")
     ax.set_ylim(0, 1.05)
     ax.set_xticks(x, names, rotation=12)
-    ax.legend(loc="lower right")
+    ax.legend(loc="lower left")
     ax.grid(axis="y", alpha=0.25)
-    fig.tight_layout()
+    ax.bar_label(
+        precision_bars,
+        padding=3,
+        labels=[f"{value * 100:.1f}%" for value in precision_values],
+    )
+    ax.bar_label(
+        recall_bars,
+        padding=3,
+        labels=[f"{value * 100:.1f}%" for value in recall_values],
+    )
+    ax.bar_label(
+        f1_bars,
+        padding=3,
+        labels=[f"{value * 100:.1f}%" for value in f1_values],
+    )
+    fig.text(
+        0.5,
+        0.02,
+        "Precision: hur många attacklarm som var korrekta.  "
+        "Recall: hur många verkliga attacker som hittades.  "
+        "F1: balans mellan precision och recall.",
+        ha="center",
+        va="bottom",
+        fontsize=10,
+        bbox={
+            "boxstyle": "round,pad=0.5",
+            "facecolor": "#f3f6f9",
+            "edgecolor": "#9aa7b2",
+        },
+    )
+    fig.tight_layout(rect=(0, 0.10, 1, 1))
     fig.savefig(MODEL_COMPARISON_PATH, dpi=160)
     plt.close(fig)
 
 
 def save_confusion_matrix(estimator, X_test, y_test, model_name):
-    """Save the final model's confusion matrix for the report and demo."""
+    """Save a confusion matrix with an explanation of all four outcomes."""
+    fig, ax = plt.subplots(figsize=(10, 8))
     display = ConfusionMatrixDisplay.from_estimator(
         estimator,
         X_test,
@@ -116,11 +169,37 @@ def save_confusion_matrix(estimator, X_test, y_test, model_name):
         display_labels=["normal", "attack"],
         cmap="Blues",
         colorbar=False,
+        ax=ax,
     )
-    display.ax_.set_title(f"Confusion matrix: {model_name}")
-    display.figure_.tight_layout()
-    display.figure_.savefig(CONFUSION_MATRIX_PATH, dpi=160)
-    plt.close(display.figure_)
+    matrix = display.confusion_matrix
+    true_normal, false_alarm = matrix[0]
+    missed_attack, detected_attack = matrix[1]
+
+    ax.set_title(
+        f"Confusion matrix: {model_name}\n"
+        "Rader visar verklig klass, kolumner visar modellens prediktion",
+        fontweight="bold",
+    )
+    ax.set_xlabel("Predikterad klass")
+    ax.set_ylabel("Verklig klass")
+    fig.text(
+        0.5,
+        0.035,
+        f"Resultat på 400 testflöden: {true_normal} normala flöden klassades korrekt, "
+        f"{detected_attack} attacker upptäcktes,\n"
+        f"{false_alarm} normala flöden gav falsklarm och {missed_attack} attacker missades.",
+        ha="center",
+        va="bottom",
+        fontsize=11,
+        bbox={
+            "boxstyle": "round,pad=0.6",
+            "facecolor": "#f3f6f9",
+            "edgecolor": "#9aa7b2",
+        },
+    )
+    fig.tight_layout(rect=(0, 0.14, 1, 1))
+    fig.savefig(CONFUSION_MATRIX_PATH, dpi=160)
+    plt.close(fig)
 
 
 def main():
