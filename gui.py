@@ -548,10 +548,10 @@ _HTML = """<!DOCTYPE html>
 </header>
 
 <nav class="tabs">
-  <button class="tab-btn active" onclick="switchTab('dashboard')">
+  <button class="tab-btn active" onclick="switchTab('dashboard', this)">
     <span class="tab-icon">📊</span> Dashboard
   </button>
-  <button class="tab-btn" onclick="switchTab('demo')">
+  <button class="tab-btn" onclick="switchTab('demo', this)">
     <span class="tab-icon">⚡</span> Live Demo
   </button>
 </nav>
@@ -705,11 +705,11 @@ _HTML = """<!DOCTYPE html>
 
 <script>
 // ── tab switching ─────────────────────────────────────────────────────────────
-function switchTab(name) {
+function switchTab(name, el) {
   document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('tab-' + name).classList.add('active');
-  event.currentTarget.classList.add('active');
+  if (el) el.classList.add('active');
 }
 
 // ── utils ─────────────────────────────────────────────────────────────────────
@@ -975,13 +975,31 @@ async function sendAlert(attackType) {
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({attack_type: attackType})
     });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({error: 'HTTP ' + r.status}));
+      renderError(err.error || 'Okänt fel från servern');
+      return;
+    }
     const data = await r.json();
     renderAlert(data, attackType);
   } catch(e) {
+    renderError('Kan inte nå servern — kör python gui.py och ladda om sidan');
     console.error(e);
   } finally {
     setAlertBtns(false);
   }
+}
+
+function renderError(msg) {
+  const feed  = document.getElementById('alertFeed');
+  const empty = document.getElementById('feedEmpty');
+  empty.style.display = 'none';
+  feed.style.display  = 'flex';
+  const card = document.createElement('div');
+  card.className = 'alert-card critical';
+  card.innerHTML = `<div class="alert-header"><span class="alert-sev critical">FEL</span></div>
+    <div class="alert-msg" style="color:var(--red)">${esc(msg)}</div>`;
+  feed.insertBefore(card, feed.firstChild);
 }
 
 function renderAlert(data, attackType) {
