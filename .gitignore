@@ -3,3 +3,4 @@ __pycache__/
 *.joblib
 *.pyc
 .DS_Store
+GUIDE_personC.md
