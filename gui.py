@@ -400,7 +400,7 @@ _HTML = """<!DOCTYPE html>
   .figure-card {
     background: var(--bg2); border: 1px solid var(--border);
     border-radius: var(--radius); overflow: hidden;
-    display: flex; flex-direction: column; height: 400px;
+    display: flex; flex-direction: column; height: 600px;
   }
   .figure-title {
     padding: 12px 16px; font-size: 12px; color: var(--text-dim);
