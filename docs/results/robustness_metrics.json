@@ -1,0 +1,68 @@
+{
+  "per_feature": [
+    {
+      "feature": "duration",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "src_bytes",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "dst_bytes",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "packet_count",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "packet_rate",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "distinct_ports",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "failed_conn_ratio",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "proto",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "ttl_mean",
+      "flip_percent_of_normal_range": null
+    },
+    {
+      "feature": "inter_arrival_time",
+      "flip_percent_of_normal_range": null
+    }
+  ],
+  "combined": {
+    "flip_pct": 47.5,
+    "necessary": [
+      "dst_bytes",
+      "failed_conn_ratio"
+    ]
+  },
+  "models": [
+    {
+      "name": "Logistic Regression",
+      "test_accuracy": 0.9025,
+      "flip_percent_toward_normal": 40.0
+    },
+    {
+      "name": "Random Forest",
+      "test_accuracy": 0.96,
+      "flip_percent_toward_normal": 47.5
+    },
+    {
+      "name": "Gradient Boosting",
+      "test_accuracy": 0.945,
+      "flip_percent_toward_normal": 49.0
+    }
+  ]
+}
