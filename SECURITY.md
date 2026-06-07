@@ -4,9 +4,9 @@
 > sorters hot mot modellen: adversarial evasion (lura den färdiga modellen), data
 > poisoning (förgifta träningsdatan) och modellmanipulering (attackera själva modellfilen).
 >
-> Siffrorna nedan är mätta mot Person B:s slutgiltiga train.py, som jämför tre modeller och
-> sparar den bästa. Vi kör också vårt robusthetstest mot alla tre modellerna för att jämföra
-> hur lätta de är att lura, se sektion 3.
+> Siffrorna nedan är verifierade den 7 juni 2026 mot projektets integrerade
+> `train.py`, som jämför tre modeller och sparar den bästa. Vi kör också samma
+> robusthetstest mot alla tre modellerna, se sektion 3.
 
 ---
 
@@ -30,10 +30,10 @@ skickas), distinct_ports (hur många olika portar flödet rör) och failed_conn_
 
 ## 2. Vad hände?
 
-Modellen flippade från attack till normal. I lärarens enkla demo, där sex features ändras
+Modellen flippade från attack till normal. I den enkla demon, där sex features ändras
 samtidigt, räckte det med ganska små ändringar för att lura modellen. Den sänkte
 packet_rate kraftigt, drog ner distinct_ports och failed_conn_ratio, och spred ut
-skanningen över längre tid.
+skanningen över längre tid. Modellen flippade efter fem steg.
 
 Det som överraskade oss kom när vi byggde ett eget, mer systematiskt test (se sektion 3).
 Den enkla demon såg ut som att packet_rate och distinct_ports gjorde hela jobbet. När vi
@@ -51,27 +51,26 @@ attack i utbyte mot att slippa upptäckas.
 ## 3. Robusthetstest, hur mycket krävs egentligen?
 
 Det här är vår fördjupning. Istället för att bara visa att modellen kan luras ville vi
-mäta hur lätt eller svårt det är. Vi byggde två test i attack.py.
+mäta hur lätt eller svårt det är. Vi byggde tre test i attack.py.
 
 **Test 1, en feature i taget.** Vi rörde bara en feature åt gången, mot hur normal trafik
 ser ut, och frös alla andra. Resultatet var att ingen enskild feature kunde flippa
-modellen på egen hand. Bara failed_conn_ratio gick, och då krävdes en helt orealistiskt
-stor ändring. Slutsatsen är att modellen är robust mot attacker som bara rör en feature.
-Den luras bara av en kombination, vilket beror på att en Random Forest tittar på flera
-features tillsammans, inte var för sig. Att svaret blev "mest nej" är alltså inte ett
-misslyckande, det är ett resultat.
+modellen på egen hand inom sökintervallet. Slutsatsen är att modellen är robust mot
+attacker som bara rör en feature. Den luras av en kombination, vilket stämmer med att
+Random Forest använder flera features tillsammans. Att svaret blev nej är alltså inte
+ett misslyckande, det är ett mätresultat.
 
 **Test 2, kombinerad och minsta möjliga ändring.** Här drog vi alla features samtidigt
 från attackvärdena mot normalt beteende, och letade efter den minsta totala ändringen som
 flippade modellen. Vi uttryckte det som hur många procent flödet var draget mot normalt,
-där noll procent är ren attack och hundra procent är ett helt normalt flöde. Modellen vek
-sig först vid 85 procent. Det är en hög siffra och betyder att modellen är ganska robust,
-för en angripare måste nästan sudda ut hela attacken innan den luras.
+där noll procent är ren attack och hundra procent är ett helt normalt flöde. Modellen
+flippade vid 47,5 procent. Angriparen behöver alltså förändra flera egenskaper tydligt,
+men inte göra flödet helt normalt, för att passera modellen.
 
 I samma test kollade vi också vilka features som faktiskt bär attacken. Vi återställde en
 feature i taget till sitt attackvärde och såg om modellen flippade tillbaka till attack.
-Tre features var nödvändiga: dst_bytes, distinct_ports och failed_conn_ratio. De andra fyra
-behövdes inte, de var bara med på resan.
+Två features var nödvändiga vid den uppmätta punkten: dst_bytes och failed_conn_ratio.
+De övriga åtta var inte ensamma nödvändiga för just denna evasion.
 
 **Test 3, samma attack mot olika modeller.** Person B jämför tre modeller i train.py, så
 vi körde vårt robusthetstest mot alla tre för att se om olika modeller är olika lätta att
@@ -79,40 +78,35 @@ lura. Det här är vår jämförelse ur ett säkerhetsperspektiv.
 
 | Modell | Test noggrannhet | Flippar vid (procent draget mot normalt) |
 |---|---|---|
-| Logistic Regression | 99,75 % | 54 % (lättast att lura) |
-| Gradient Boosting | 100 % | 83 % |
-| Random Forest | 100 % | 85 % (svårast att lura) |
+| Logistic Regression | 90,25 % | 40,0 % (lättast att lura) |
+| Random Forest | 96,00 % | 47,5 % |
+| Gradient Boosting | 94,50 % | 49,0 % (svårast att lura) |
 
-Det här är den mest intressanta poängen i hela vår analys. Logistic Regression och Random
-Forest är nästan exakt lika noggranna på ren data, 99,75 mot 100 procent, men de är inte
-alls lika svåra att lura. Logistic Regression viker sig redan vid 54 procent, medan Random
-Forest håller ut till 85 procent. Random Forest är alltså mer än femtio procent svårare att
-lura, trots att den ser likadan ut på det vanliga noggrannhetsmåttet. Slutsatsen är att
-noggrannhet och säkerhet inte är samma sak. En modell som ser bäst ut på papperet är inte
-nödvändigtvis den som är svårast att attackera.
+Det här är den viktigaste poängen i analysen. Random Forest har bäst accuracy, men Gradient
+Boosting kräver något större perturbation i just detta robusthetstest. Logistic Regression
+har både lägst accuracy och lägst flippunkt. Slutsatsen är att noggrannhet och säkerhet inte
+är samma sak. Modellval bör väga in båda egenskaperna.
 
-Anledningen till att Logistic Regression är lättast att lura är att den är en linjär modell.
-Den drar i praktiken en rak linje mellan normalt och attack, och då går det att glida förbi
-med jämna små perturbationer. Random Forest bygger istället ett mer rörigt och icke linjärt
-staket av många beslutsträd, som är svårare att smyga igenom. Det är ett känt fenomen att
-enklare modeller ofta är mer sårbara för den här sortens evasion.
+En möjlig förklaring till att Logistic Regression är lättast att lura är att den har en
+linjär beslutsgräns. Trädensembler kan representera mer komplexa gränser. Vårt test är dock
+för litet för att göra detta till en generell slutsats om modelltyper.
 
-Det här binder också ihop med Person B:s del. Hennes modellval landade på Random Forest, via
-en tie breaker på högsta confidence, och det råkade vara den mest robusta modellen också.
-Hennes urval ledde alltså rätt, även om koden aldrig mätte robusthet. En slutsats vi tar med
-oss är att ett moget säkerhetsverktyg egentligen borde väga in både noggrannhet och
-motståndskraft mot attacker när det väljer modell, inte bara noggrannheten.
+Modellträningen väljer Random Forest på högst cross-validerad F1. Robusthetstestet väljer
+inte modell automatiskt, utan visar att Gradient Boosting har något högre flippunkt. Ett
+moget säkerhetsverktyg bör väga in både klassificeringskvalitet och motståndskraft mot
+attacker när det väljer modell.
 
 ---
 
 ## 4. Vilka features var lättast att manipulera?
 
 Här är det viktigt att skilja på vad som är matematiskt möjligt och vad en riktig angripare
-faktiskt kan styra. Av de tre features som bär attacken ser bilden ut så här.
+faktiskt kan styra. Två features var nödvändiga vid den kombinerade flippunkten, men
+`distinct_ports` är fortfarande relevant eftersom den manipuleras direkt i den enkla demon.
 
 **distinct_ports** har angriparen full och direkt kontroll över. Vill man röra färre portar
-skannar man bara färre portar. Det här är den verkliga svagheten, eftersom featuren både
-bär attacken och är trivial att styra.
+skannar man bara färre portar. Det är en praktisk svaghet eftersom featuren är trivial att
+styra, även om den inte var ensam nödvändig vid den kombinerade flippunkten.
 
 **dst_bytes** har angriparen bara indirekt kontroll över, för det är målet eller servern
 som skickar dst_bytes, inte angriparen själv. Man kan möjligen putta på den indirekt genom
@@ -190,16 +184,14 @@ Att inte dela modellfiler är alltså ett säkerhetsval, inte bara bekvämt.
 
 ## 7. Hur skulle vi försvara modellen?
 
-Vår robusthetsanalys pekar rakt mot ett konkret försvar. Modellen är som svagast där den
-litar på features som angriparen lätt kan styra, framför allt distinct_ports. Om modellen
-istället lutade sig mer på de features som angriparen inte kan röra utan att förstöra attacken,
-som failed_conn_ratio, skulle den bli svårare att lura. Ett försvar är alltså att medvetet
-välja och vikta features efter hur lätta de är att manipulera, inte bara efter hur bra de
-separerar datan.
+Vår robusthetsanalys pekar mot ett konkret försvar: modellen bör inte vara beroende av
+features som angriparen enkelt kan styra, exempelvis `distinct_ports`. Features som är
+kopplade till attackens funktion, som `failed_conn_ratio`, är svårare att ändra utan att
+försvaga attacken. Featureval bör därför väga in manipulerbarhet, inte bara prediktionsvärde.
 
 Andra försvar vi ser är att kombinera flera modeller så att en angripare måste lura alla
 samtidigt, att kalibrera tröskeln för när något flaggas, och att inte enbart lita på modellens
-ja eller nej utan också lägga till kontext via SIEM, vilket är det Person D bygger. Mot data
+ja eller nej utan också lägga till kontext via SIEM, vilket projektets `siem_alert.py` gör. Mot data
 poisoning är försvaret framför allt processen runt koden, alltså noggrann pull request
 granskning, fast seed med kända förväntade siffror, och tvåfaktor på allas git konton. Mot
 modellmanipulering är försvaret att aldrig dela modellfiler och att alltid träna lokalt.
@@ -208,20 +200,17 @@ modellmanipulering är försvaret att aldrig dela modellfiler och att alltid tr�
 
 ## 8. Övrigt och begränsningar
 
-Den största begränsningen är att modellen tränas på syntetisk data som är väldigt ren och
-lättseparerad. Det är därför modellen får hundra procent accuracy på testdatan, vilket låter
-imponerande men egentligen är ett varningstecken. En modell som är perfekt på ren data kan
-ändå luras, vilket är precis det vi visar. Mot riktig och stökigare trafik skulle siffrorna
-se annorlunda ut.
+Den största begränsningen är att modellen tränas på syntetisk data. Random Forest får
+96 procent accuracy på testdatan, men missar 14 av 120 attacker. Mot riktig och stökigare
+trafik skulle siffrorna sannolikt se annorlunda ut.
 
 En annan begränsning är att vårt evasion test bara utgår från ett portskannings flöde. Andra
 attacktyper som DDoS eller lateral förflyttning kan bete sig annorlunda och vore värt att
 testa på samma sätt om vi har tid.
 
-Siffrorna i det här dokumentet är mätta mot Person B:s slutgiltiga train.py, som jämför tre
-modeller och väljer Random Forest. Eftersom det urvalet landade på samma modelltyp som
-lärarens baseline blev robustheten oförändrad mot baseline, så istället för en baseline
-jämförelse gjorde vi modelljämförelsen i sektion 3, som säger mer.
+Siffrorna i dokumentet kommer från `docs/results/model_metrics.json` och
+`docs/results/robustness_metrics.json`. De kan återskapas genom att köra `train.py` och
+sedan `attack.py` med seed 42.
 
 ---
 

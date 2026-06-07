@@ -1,14 +1,14 @@
 # Nätverksanomali-detektor
 
-Grupprojekt: ML-baserad nätverksanomali-detektor.
+Gruppprojekt: ML-baserad detektion av avvikande nätverksflöden.
 
-Det här projektet klassificerar syntetiska nätverksflöden som antingen **normal** eller **attack** (portskanningar, DDoS, lateral förflyttning). Modellen tränas på syntetisk data direkt i repot, vilket innebär att ingenting behöver laddas ned och ingen nätanslutning krävs.
-
-Målet är att träna modellen, jämföra resultat, testa adversarial evasion och visa hur en upptäckt kan skickas vidare till SIEM/SOAR.
+Projektet genererar reproducerbar syntetisk nätverksdata, jämför tre
+klassificeringsmodeller, testar adversarial evasion och skickar modellens
+attackprediktioner vidare som SIEM/SOAR-alerts.
 
 ## Snabbstart
 
-Kör från repo-roten:
+Kör från repo-roten i Bash:
 
 ```bash
 python3 -m venv venv
@@ -16,86 +16,136 @@ source venv/bin/activate
 pip install -r requirements.txt
 python train.py
 python attack.py
-python siem_alert.py --sample --format json
+python siem_alert.py --predict-sample port_scan --format json
 ```
 
-`train.py` skriver ut accuracy, precision, recall och F1. `attack.py` visar hur en angripare kan lura modellen genom att perturbera en attack så att den ser ut som normal trafik. `siem_alert.py` visar hur en alert kan formateras för SIEM/SOAR.
+`train.py` sparar den valda modellen som `model.joblib`, mätvärden som JSON och
+två figurer i `docs/results/`. `attack.py` sparar robusthetsresultat i samma
+mapp. Modellfilen är lokal och ignoreras av Git.
+
+## Systemflöde
+
+```text
+generate_data.py
+        |
+        v
+train.py -> model.joblib + metrics + figures
+        |                 |
+        v                 v
+attack.py             siem_alert.py
+robusthetstest        prediction -> syslog/webhook
+```
+
+## Data
+
+Datasetet innehåller 2 000 flöden:
+
+- 1 400 normala
+- 300 portskanningar
+- 180 DDoS-flöden
+- 120 flöden för lateral förflyttning
+
+Modellen använder tio features: `duration`, `src_bytes`, `dst_bytes`,
+`packet_count`, `packet_rate`, `distinct_ports`, `failed_conn_ratio`, `proto`,
+`ttl_mean` och `inter_arrival_time`. Fast seed `42` ger samma data och split
+vid varje körning.
+
+## Modellresultat
+
+Tre metoder jämförs med 5-fold cross-validation och hyperparameter-tuning:
+
+| Modell | Test accuracy | Precision attack | Recall attack | F1 attack |
+|---|---:|---:|---:|---:|
+| Random Forest | 0,9600 | 0,9815 | 0,8833 | 0,9298 |
+| Gradient Boosting | 0,9450 | 0,9298 | 0,8833 | 0,9060 |
+| Logistic Regression | 0,9150 | 0,9135 | 0,7917 | 0,8482 |
+
+Random Forest väljs eftersom den har högst cross-validerad F1. Se
+[`docs/results/model_metrics.json`](docs/results/model_metrics.json),
+[`docs/results/confusion_matrix.png`](docs/results/confusion_matrix.png) och
+[`docs/results/model_comparison.png`](docs/results/model_comparison.png).
+
+## Robusthet
+
+`attack.py` utgår från ett korrekt detekterat portscan-flöde.
+
+- Den enkla demon flippar Random Forest till normal efter fem perturbationssteg.
+- Ingen enskild feature räcker för att flippa modellen.
+- Kombinerad perturbation flippar modellen vid 47,5 % mot normalvärden.
+- Logistic Regression flippar vid 40,0 %, Random Forest vid 47,5 % och
+  Gradient Boosting vid 49,0 %.
+
+Resultaten finns i
+[`docs/results/robustness_metrics.json`](docs/results/robustness_metrics.json)
+och analysen i [`SECURITY.md`](SECURITY.md).
+
+## SIEM/SOAR
+
+Klassificera ett riktigt genererat flöde med den sparade modellen:
+
+```bash
+python siem_alert.py --predict-sample port_scan --format json
+python siem_alert.py --predict-sample normal --format json
+```
+
+Skicka en attackalert via UDP-syslog:
+
+```bash
+python siem_alert.py --predict-sample port_scan \
+  --syslog-host 127.0.0.1 --syslog-port 5514
+```
+
+Skicka samma alert till en webhook:
+
+```bash
+python siem_alert.py --predict-sample port_scan \
+  --webhook-url http://127.0.0.1:8080/alert
+```
+
+Normal trafik undertrycks och skickar ingen alert. Syslog och webhook verifieras
+med lokala end-to-end-tester.
+
+## Test
+
+```bash
+python -m unittest discover -s tests -v
+python -m py_compile generate_data.py train.py attack.py siem_alert.py
+```
 
 ## Projektfiler
 
-- [`generate_data.py`](generate_data.py): syntetisk nätverksdata och features.
-- [`train.py`](train.py): modellträning, mätvärden och sparad modell.
-- [`attack.py`](attack.py): adversarial evasion-demo.
-- [`siem_alert.py`](siem_alert.py): SIEM/SOAR-alert via lokal JSON, syslog eller webhook.
-- [`SECURITY.md`](SECURITY.md): säkerhetsanalys av modellen.
-- [`docs/demo_plan.md`](docs/demo_plan.md): demo-flöde, beroenden från teamet och backup-plan.
-- [`docs/report_outline.md`](docs/report_outline.md): rapportstruktur kopplad till bedömningskraven.
+- `generate_data.py`: dataset, features, attacktyper och brus.
+- `train.py`: modelljämförelse, tuning, mätvärden och figurer.
+- `attack.py`: evasion och systematiska robusthetstest.
+- `siem_alert.py`: modellprediktion, alertformat, syslog och webhook.
+- `SECURITY.md`: adversarial, poisoning och modellmanipulering.
+- `docs/technical_report.md`: teknisk rapport.
+- `docs/demo_plan.md`: live-demo och reservplan.
+- `docs/presentation_outline.md`: presentationsstruktur.
+- `docs/team_review_checklist.md`: granskning före merge till `main`.
 
-## Person D: integration och demo
+## Kravstatus
 
-Person D ansvarar för att göra projektet lätt att köra, förstå och visa. Arbetet kan påbörjas innan data-, modell- och attackdelarna är helt färdiga genom att förbereda dokumentation, demo-flöde och integrationskod.
+### G
 
-Du behöver senare synka följande med gruppen:
+- [x] Fungerande modell med accuracy över 0,85
+- [x] Accuracy, precision, recall och F1 dokumenterade
+- [x] Arkitektur, dataset, features och träningsprocess dokumenterade
+- [x] Säkerhetsanalys av egen modell
+- [x] Körbart train- och attackflöde för live-demo
+- [x] Meningsfulla commits från samtliga roller finns i historiken
 
-- Från data: finala feature-namn, feature-förklaringar och eventuella ändringar i datasetet.
-- Från modell: slutligt modellval, modellfil och mätvärden.
-- Från attack/säkerhet: robusthetsresultat och förklaring av evasion-strategin.
+### VG
 
-## Vad ni ska leverera
+- [x] Tre klassificeringsmetoder jämförs och motiveras
+- [x] Systematiskt adversarial robusthetstest
+- [x] Modell-till-SIEM/SOAR via syslog och webhook
+- [x] Reproducerbar kod med fast seed och relativa sökvägar
 
-### G: Godkänt
+### Före leverans
 
-- [ ] Modellen tränas och ger rimliga mätvärden (accuracy > 0.85)
-- [ ] Ni skriver ut och dokumenterar accuracy, precision, recall och F1
-- [ ] Kort skriftlig beskrivning: vad modellen gör, vilka features som används, hur datasetet ser ut
-- [ ] Ni kör `attack.py` och beskriver vad som händer (vilken attack, vilket resultat)
-- [ ] Live-demo för klassen: visa train + attack i terminalen
+- [ ] Teamet granskar `jonny`-branchen
+- [ ] Backup-video spelas in
+- [ ] Godkända ändringar mergas till `main`
 
-### VG: Väl godkänt
-
-- [ ] Jämför minst två klassificeringsmetoder (t.ex. Random Forest vs. Logistic Regression eller SVM)
-- [ ] Robusthetstest: systematisk analys av hur mycket perturbation som krävs för att lura modellen, och varför
-- [ ] Integration mot SIEM eller SOAR (t.ex. skicka alert till Wazuh via syslog, eller trigga ett webhook)
-- [ ] Ren, reproducerbar kod: fixed seed, klar struktur, kommentarer på engelska, inga hardkodade stigar
-
-## Roller i teamet
-
-| Roll | Ansvar |
-|------|--------|
-| Dataansvarig | `generate_data.py`, feature engineering, datakvalitet |
-| Modellansvarig | `train.py`, hyperparameter-tuning, jämförelse av metoder |
-| Attack/säkerhet | `attack.py`, adversarial evasion, robusthetsanalys |
-| Integration/demo | `siem_alert.py`, `README.md`, `docs/`, rapport och slutredovisning |
-
-Rollerna är en startpunkt. I praktiken arbetar ni tillsammans och alla bör förstå hela systemet.
-
-## Attackera er egen modell
-
-Starta med det medföljande demoangreppet:
-
-```bash
-python attack.py
-```
-
-Scriptet hittar ett flöde som modellen korrekt klassificerar som attack, och perturberar det minimalt tills modellen flippar till normal. Ni ser exakt vilka variabler som ändrades och med hur mycket.
-
-Frågor att besvara i `SECURITY.md`:
-
-- Hur lite ändring krävdes?
-- Vilka features var lättast att manipulera?
-- Hur skulle ni designa om modellen för att vara mer robust?
-
-## Arbetsflöde
-
-Jobba i egen branch och merga inte till `main` förrän gruppen har granskat ändringarna.
-
-```bash
-git status
-git add <din-fil>
-git commit -m "integration: add demo plan"
-git push origin <din-branch>
-```
-
-## Mer information
-
-Projektbeskrivning, bedömningskriterier och inlämningsinstruktioner finns på Grupprojekt-sidan i portalen: https://web-gilt-three-68.vercel.app/
+Demo Day är **16 juni 2026** och slutinlämningen är **19 juni 2026**.

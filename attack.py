@@ -16,7 +16,10 @@ Usage:
     python attack.py
 """
 
+import json
 import sys
+from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -24,6 +27,7 @@ import pandas as pd
 from generate_data import generate_dataset, FEATURES
 
 MODEL_PATH = "model.joblib"
+RESULTS_PATH = Path("docs/results/robustness_metrics.json")
 
 # Labels for display
 CLASS_NAMES = {0: "NORMAL", 1: "ATTACK"}
@@ -86,20 +90,23 @@ def per_feature_robustness_test(pipeline, original_row, df):
         target = float(normal_mean[feat])          # move toward normal behaviour
         feat_range = float(normal_max[feat] - normal_min[feat])
 
-        flipped_at_pct = None
+        trials = []
         for step in range(1, N_STEPS + 1):
             frac = step / N_STEPS
             value = start + (target - start) * frac   # interpolate start -> normal mean
 
             trial = original_row.copy()               # all other features frozen
             trial[feat] = value
-            label, _ = predict_with_confidence(pipeline, pd.DataFrame([trial]))
+            trials.append(trial)
 
-            if label == 0:  # flipped to NORMAL
-                change_abs = abs(value - start)
-                # Express the change as a % of the feature's normal range (fair compare)
-                flipped_at_pct = (change_abs / feat_range * 100.0) if feat_range > 0 else 0.0
-                break
+        predictions = pipeline.predict(pd.DataFrame(trials))
+        normal_steps = np.flatnonzero(predictions == 0)
+        flipped_at_pct = None
+        if normal_steps.size:
+            first_step = int(normal_steps[0]) + 1
+            value = trials[first_step - 1][feat]
+            change_abs = abs(value - start)
+            flipped_at_pct = (change_abs / feat_range * 100.0) if feat_range > 0 else 0.0
 
         if flipped_at_pct is None:
             print(f"  {feat:<22}{'no':<10}{'(never flipped on its own)'}")
@@ -143,8 +150,7 @@ def combined_minimal_perturbation_test(pipeline, original_row, df):
 
     # --- Part A: smallest overall blend toward normal that flips the model ---
     N_STEPS = 200
-    flip_pct = None
-    flipped_row = None
+    blended_rows = []
     for step in range(1, N_STEPS + 1):
         frac = step / N_STEPS  # 0..1, how far we blend attack -> normal mean
         blended = original_row.copy()
@@ -152,12 +158,16 @@ def combined_minimal_perturbation_test(pipeline, original_row, df):
             start = float(original_row[feat])
             target = float(normal_mean[feat])
             blended[feat] = start + (target - start) * frac
+        blended_rows.append(blended)
 
-        label, conf = predict_with_confidence(pipeline, pd.DataFrame([blended]))
-        if label == 0:
-            flip_pct = frac * 100.0
-            flipped_row = blended
-            break
+    predictions = pipeline.predict(pd.DataFrame(blended_rows))
+    normal_steps = np.flatnonzero(predictions == 0)
+    flip_pct = None
+    flipped_row = None
+    if normal_steps.size:
+        first_step = int(normal_steps[0]) + 1
+        flip_pct = first_step / N_STEPS * 100.0
+        flipped_row = blended_rows[first_step - 1]
 
     print("\n\n=== Combined minimal-perturbation test (Person C) ===")
     if flip_pct is None:
@@ -200,6 +210,7 @@ def _min_flip_pct(pipeline, original_row, normal_mean):
     against several models. Lower % = easier to fool = less robust.
     """
     N_STEPS = 200
+    blended_rows = []
     for step in range(1, N_STEPS + 1):
         frac = step / N_STEPS
         blended = original_row.copy()
@@ -207,9 +218,12 @@ def _min_flip_pct(pipeline, original_row, normal_mean):
             start = float(original_row[feat])
             target = float(normal_mean[feat])
             blended[feat] = start + (target - start) * frac
-        label, _ = predict_with_confidence(pipeline, pd.DataFrame([blended]))
-        if label == 0:
-            return frac * 100.0
+        blended_rows.append(blended)
+
+    predictions = pipeline.predict(pd.DataFrame(blended_rows))
+    normal_steps = np.flatnonzero(predictions == 0)
+    if normal_steps.size:
+        return (int(normal_steps[0]) + 1) / N_STEPS * 100.0
     return None
 
 
@@ -284,7 +298,11 @@ def main():
     # Predict on the full dataset to find a true positive
     preds = pipeline.predict(X)
     # We want: ground truth = 1 (attack) AND prediction = 1 (correctly detected)
-    true_positives = df[(y == 1) & (preds == 1)].copy()
+    true_positives = df[
+        (y == 1)
+        & (preds == 1)
+        & (df["attack_type"] == "port_scan")
+    ].copy()
     if true_positives.empty:
         print("No correctly-classified attack samples found. Re-train the model.")
         sys.exit(1)
@@ -348,10 +366,35 @@ def main():
 
     # Person C — systematic robustness measurement (VG criterion).
     # Test 1: each feature in isolation. Test 2: combined minimal perturbation.
-    per_feature_robustness_test(pipeline, original_row, df)
-    combined_minimal_perturbation_test(pipeline, original_row, df)
+    per_feature_results = per_feature_robustness_test(pipeline, original_row, df)
+    combined_result = combined_minimal_perturbation_test(pipeline, original_row, df)
     # Compare robustness across the three model types Person B evaluates.
-    compare_model_robustness(original_row, df)
+    model_results = compare_model_robustness(original_row, df)
+
+    RESULTS_PATH.parent.mkdir(parents=True, exist_ok=True)
+    RESULTS_PATH.write_text(
+        json.dumps(
+            {
+                "per_feature": [
+                    {"feature": feature, "flip_percent_of_normal_range": flip_percent}
+                    for feature, flip_percent in per_feature_results
+                ],
+                "combined": combined_result,
+                "models": [
+                    {
+                        "name": name,
+                        "test_accuracy": accuracy,
+                        "flip_percent_toward_normal": flip_percent,
+                    }
+                    for name, accuracy, flip_percent in (model_results or [])
+                ],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(f"\nRobustness metrics saved to: {RESULTS_PATH}")
 
 
 if __name__ == "__main__":

@@ -1,57 +1,75 @@
 # Demo Plan
 
-## Goal
+## Förberedelser
 
-Show that the project can train a network anomaly detector, evaluate it, run an adversarial evasion test, and send an alert to a SIEM/SOAR-style integration.
+```bash
+cd ML-Verktyg
+source venv/bin/activate
+python -m unittest discover -s tests -v
+```
 
-## Demo Flow
+Ha `docs/results/confusion_matrix.png` och `model_comparison.png` öppna i VS
+Code. Demo Day är 16 juni 2026 och presentationen bör ta 10–15 minuter.
 
-1. Train the model:
+## Live-flöde
+
+### 1. Problem och data, 2 minuter
+
+Förklara normal trafik, port scan, DDoS och lateral movement. Visa att datasetet
+har 2 000 flöden och tio features:
+
+```bash
+python generate_data.py
+```
+
+### 2. Modelljämförelse, 3 minuter
 
 ```bash
 python train.py
 ```
 
-Expected result: the model prints accuracy, precision, recall and F1, then saves `model.joblib`.
+Lyft fram Random Forest: 0,9600 accuracy och 0,9298 F1 för attackklassen. Visa
+modelljämförelsen och confusion matrix i `docs/results/`.
 
-2. Run the adversarial attack demo:
+### 3. Adversarial robusthet, 3 minuter
 
 ```bash
 python attack.py
 ```
 
-Expected result: the script shows an attack flow, perturbs it, and explains whether the model flips to normal.
+Visa att den enkla demon flippar efter fem steg, att ingen enskild feature
+räcker och att Random Forest flippar vid 47,5 % kombinerad perturbation.
 
-3. Run the SIEM/SOAR alert demo:
+### 4. SIEM/SOAR, 2 minuter
 
-```bash
-python siem_alert.py --sample --format json
-```
-
-Expected result: the script prints a structured alert that can be sent to syslog or a webhook.
-
-4. Optional syslog demo:
+Attackflöde:
 
 ```bash
-python siem_alert.py --sample --syslog-host 127.0.0.1 --syslog-port 5514
+python siem_alert.py --predict-sample port_scan --format json
 ```
 
-Replace host and port with the real Wazuh/SIEM receiver when available.
-
-## What Person D Needs From The Team
-
-- From data: final feature names, what each feature means, and any changes to the synthetic dataset.
-- From model: final model path, chosen algorithms, and evaluation metrics.
-- From attack/security: final robustness result and explanation of the evasion strategy.
-
-## Backup Plan
-
-Record one clean run of:
+Normalflöde:
 
 ```bash
-python train.py
-python attack.py
-python siem_alert.py --sample --format json
+python siem_alert.py --predict-sample normal --format json
 ```
 
-Use the recording if the live demo environment fails.
+Förklara att modellen laddas från `model.joblib`, att attacken skapar alert och
+att normal trafik undertrycks. Syslog och webhook är verifierade i testerna.
+
+### 5. Säkerhet och slutsats, 2 minuter
+
+Sammanfatta evasion, data poisoning, osäker `joblib`-deserialisering och
+begränsningen med syntetisk data.
+
+## Rollfördelning
+
+- Dataansvarig: dataset och features
+- Modellansvarig: modelljämförelse och figurer
+- Attack/säkerhet: robusthet och hotanalys
+- Integration/demo: arkitektur, SIEM/SOAR och slutsats
+
+## Backup
+
+Spela in exakt live-flödet ovan. Spara videon utanför Git och kontrollera ljud,
+terminalstorlek och att `model.joblib` har skapats innan inspelningen.
