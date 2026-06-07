@@ -3,7 +3,7 @@
 ## Förberedelser
 
 ```bash
-cd ML-Verktyg
+cd ML-Network-Anomaly-Detector
 source venv/bin/activate
 python -m unittest discover -s tests -v
 ```

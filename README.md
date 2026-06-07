@@ -9,11 +9,22 @@ syslog eller webhook.
 
 ## Installation och körning
 
-Kör följande från projektets rotkatalog i Bash:
+**Linux/macOS:**
 
 ```bash
 python3 -m venv venv
 source venv/bin/activate
+pip install -r requirements.txt
+python train.py
+python attack.py
+python siem_alert.py --predict-sample port_scan --format json
+```
+
+**Windows (PowerShell):**
+
+```powershell
+python -m venv venv
+venv\Scripts\activate
 pip install -r requirements.txt
 python train.py
 python attack.py

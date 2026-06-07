@@ -24,7 +24,7 @@
       "precision": 0.9298245614035088,
       "recall": 0.8833333333333333,
       "test_f1": 0.905982905982906,
-      "mean_confidence": 0.9584796663073091,
+      "mean_confidence": 0.958479535060141,
       "best_params": {
         "clf__learning_rate": 0.1,
         "clf__n_estimators": 200
@@ -37,7 +37,7 @@
       "precision": 0.9134615384615384,
       "recall": 0.7916666666666666,
       "test_f1": 0.8482142857142857,
-      "mean_confidence": 0.8832496116487165,
+      "mean_confidence": 0.8832496116487164,
       "best_params": {
         "clf__C": 0.1
       }

@@ -2,22 +2,22 @@
 
 ## Gemensam körning
 
-- [ ] Skapa/aktivera `venv`
-- [ ] Installera `requirements.txt`
-- [ ] Kör `python train.py`
-- [ ] Kör `python attack.py`
-- [ ] Kör attack- och normalflöde genom `siem_alert.py`
-- [ ] Kör alla unit- och integrationstester
-- [ ] Kontrollera figurerna i `docs/results/`
+- [x] Skapa/aktivera `venv`
+- [x] Installera `requirements.txt`
+- [x] Kör `python train.py`
+- [x] Kör `python attack.py`
+- [x] Kör attack- och normalflöde genom `siem_alert.py`
+- [x] Kör alla unit- och integrationstester
+- [x] Kontrollera figurerna i `docs/results/`
 
 ## Dokumentation och resultat
 
-- [ ] Featurebeskrivningar och klassfördelning är granskade
-- [ ] Modellmätvärden och modellval är granskade
-- [ ] Robusthetssiffrorna matchar `robustness_metrics.json`
-- [ ] Alertformat och demoflöde är granskade
-- [ ] README, säkerhetsanalys och teknisk rapport är godkända
-- [ ] Teamets bidrag stämmer med commit-historiken
+- [x] Featurebeskrivningar och klassfördelning är granskade
+- [x] Modellmätvärden och modellval är granskade
+- [x] Robusthetssiffrorna matchar `robustness_metrics.json`
+- [x] Alertformat och demoflöde är granskade
+- [x] README, säkerhetsanalys och teknisk rapport är godkända
+- [x] Teamets bidrag stämmer med commit-historiken
 
 ## Leverans
 
