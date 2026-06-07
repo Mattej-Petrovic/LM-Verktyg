@@ -114,22 +114,24 @@ def api_run(script: str):
     return jsonify({"started": True})
 
 
-@app.get("/api/stream")
-def api_stream():
-    def generate():
-        while True:
-            try:
-                line = _job_queue.get(timeout=30)
-                if line is None:
-                    break
-                yield f"data: {json.dumps(line)}\n\n"
-                if line.startswith("__EXIT__"):
-                    break
-            except queue.Empty:
-                yield "data: \"__KEEPALIVE__\"\n\n"
-
-    return Response(generate(), mimetype="text/event-stream",
-                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+@app.get("/api/poll")
+def api_poll():
+    """Return all queued output lines + running state. Client polls this every 2s."""
+    lines = []
+    done = False
+    exit_code = None
+    while True:
+        try:
+            line = _job_queue.get_nowait()
+            if line is not None and line.startswith("__EXIT__"):
+                exit_code = int(line.replace("__EXIT__", ""))
+                done = True
+            else:
+                if line is not None:
+                    lines.append(line)
+        except queue.Empty:
+            break
+    return jsonify({"lines": lines, "running": _job_running, "done": done, "exit_code": exit_code})
 
 
 @app.get("/api/job_running")
@@ -398,16 +400,22 @@ _HTML = """<!DOCTYPE html>
   .figure-card {
     background: var(--bg2); border: 1px solid var(--border);
     border-radius: var(--radius); overflow: hidden;
-    display: flex; flex-direction: column;
+    display: flex; flex-direction: column; height: 400px;
   }
   .figure-title {
     padding: 12px 16px; font-size: 12px; color: var(--text-dim);
     border-bottom: 1px solid var(--border); font-family: 'JetBrains Mono', monospace;
+    flex-shrink: 0;
   }
-  .figure-img { width: 100%; display: block; background: #fff; }
+  .figure-body {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    background: #fff; overflow: hidden;
+  }
+  .figure-img { width: 100%; height: 100%; display: block; object-fit: contain; }
   .figure-placeholder {
-    height: 180px; display: flex; align-items: center; justify-content: center;
+    width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
     color: var(--text-dim); font-size: 13px; font-family: 'JetBrains Mono', monospace;
+    background: var(--bg2);
   }
 
   /* ── alert feed ── */
@@ -622,11 +630,11 @@ _HTML = """<!DOCTYPE html>
     <div class="grid-2">
       <div class="figure-card">
         <div class="figure-title">confusion_matrix.png</div>
-        <div id="figCM"><div class="figure-placeholder">Ej genererad ännu</div></div>
+        <div class="figure-body" id="figCM"><div class="figure-placeholder">Ej genererad ännu</div></div>
       </div>
       <div class="figure-card">
         <div class="figure-title">model_comparison.png</div>
-        <div id="figMC"><div class="figure-placeholder">Ej genererad ännu</div></div>
+        <div class="figure-body" id="figMC"><div class="figure-placeholder">Ej genererad ännu</div></div>
       </div>
     </div>
 
@@ -862,51 +870,48 @@ async function loadImages() {
   }
 }
 
-// ── run script (train / attack) ───────────────────────────────────────────────
-let currentScript = null;
-let eventSource   = null;
+// ── run script (train / attack) — polling approach ────────────────────────────
+let _pollTimer = null;
+let _currentScript = null;
 
 async function runScript(script) {
-  // check if job already running
   const chk = await fetch('/api/job_running');
   const { running } = await chk.json();
   if (running) return;
 
-  const isDash = script === 'train';
-  const termWrap   = document.getElementById(isDash ? 'terminalWrap'   : 'attackTerminalWrap');
-  const termBody   = document.getElementById(isDash ? 'termBody'        : 'attackTermBody');
-  const progWrap   = document.getElementById(isDash ? 'progressWrap'   : 'attackProgressWrap');
-  const btn        = document.getElementById(isDash ? 'trainBtn'        : 'attackBtn');
+  const isDash   = script === 'train';
+  const termWrap = document.getElementById(isDash ? 'terminalWrap'      : 'attackTerminalWrap');
+  const termBody = document.getElementById(isDash ? 'termBody'           : 'attackTermBody');
+  const progWrap = document.getElementById(isDash ? 'progressWrap'      : 'attackProgressWrap');
+  const btn      = document.getElementById(isDash ? 'trainBtn'           : 'attackBtn');
 
   termWrap.style.display = 'block';
   progWrap.style.display = 'block';
-  termBody.innerHTML = '';
-  btn.disabled = true;
-  currentScript = script;
-
-  // start SSE before posting so we don't miss lines
-  if (eventSource) { eventSource.close(); }
-  eventSource = new EventSource('/api/stream');
-  eventSource.onmessage = e => {
-    const line = JSON.parse(e.data);
-    if (line === '__KEEPALIVE__') return;
-    if (line.startsWith('__EXIT__')) {
-      const code = parseInt(line.replace('__EXIT__',''));
-      finishRun(script, code);
-      eventSource.close();
-      return;
-    }
-    const div = document.createElement('div');
-    div.innerHTML = termColor(line);
-    termBody.appendChild(div);
-    termBody.scrollTop = termBody.scrollHeight;
-  };
+  termBody.innerHTML     = '';
+  btn.disabled           = true;
+  _currentScript         = script;
 
   const resp = await fetch('/api/run/' + script, { method: 'POST' });
-  if (!resp.ok) {
-    btn.disabled = false;
-    progWrap.style.display = 'none';
-  }
+  if (!resp.ok) { btn.disabled = false; progWrap.style.display = 'none'; return; }
+
+  // poll every 2 s — no SSE, no timeout issues
+  if (_pollTimer) clearInterval(_pollTimer);
+  _pollTimer = setInterval(async () => {
+    try {
+      const r = await fetch('/api/poll');
+      const d = await r.json();
+      d.lines.forEach(line => {
+        const div = document.createElement('div');
+        div.innerHTML = termColor(line);
+        termBody.appendChild(div);
+      });
+      if (d.lines.length) termBody.scrollTop = termBody.scrollHeight;
+      if (d.done) {
+        clearInterval(_pollTimer);
+        finishRun(script, d.exit_code ?? 0);
+      }
+    } catch(e) { /* server busy, retry next tick */ }
+  }, 2000);
 }
 
 function finishRun(script, code) {
