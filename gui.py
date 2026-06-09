@@ -26,7 +26,14 @@ from pathlib import Path
 from flask import Flask, Response, jsonify, request
 
 BASE_DIR = Path(__file__).parent
-VENV_PYTHON = sys.executable
+
+# Prefer the venv Python sitting next to this file so subprocesses always have
+# joblib/sklearn even when gui.py is launched from a system Python.
+_venv_py = BASE_DIR / "venv" / "Scripts" / "python.exe"  # Windows
+if not _venv_py.exists():
+    _venv_py = BASE_DIR / "venv" / "bin" / "python"  # Linux/macOS
+VENV_PYTHON = str(_venv_py) if _venv_py.exists() else sys.executable
+
 RESULTS_DIR = BASE_DIR / "docs" / "results"
 MODEL_PATH = BASE_DIR / "model.joblib"
 
