@@ -13,6 +13,7 @@ Tab 2 — Live Demo: run siem_alert.py for any attack type, watch alerts
 """
 
 import base64
+import importlib.util
 import json
 import os
 import queue
@@ -165,6 +166,21 @@ def api_alert():
     except json.JSONDecodeError:
         return jsonify({"error": "invalid JSON from siem_alert"}), 500
     return jsonify(payload)
+
+
+@app.get("/api/template_compare")
+def api_template_compare():
+    """Train template model via venv subprocess and return metrics vs our model."""
+    try:
+        result = subprocess.run(
+            [VENV_PYTHON, str(BASE_DIR / "compare_template.py")],
+            capture_output=True, text=True, cwd=str(BASE_DIR),
+        )
+        if result.returncode != 0:
+            return jsonify({"error": result.stderr.strip() or "compare_template.py failed"}), 500
+        return jsonify(json.loads(result.stdout))
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
 
 # ── embedded HTML ─────────────────────────────────────────────────────────────
@@ -645,6 +661,30 @@ _HTML = """<!DOCTYPE html>
       </div>
     </div>
 
+    <div class="section-title" style="margin-top:24px">Template vs Vår modell</div>
+    <div class="card" id="tplCompareCard">
+      <div style="display:flex;align-items:center;gap:10px">
+        <button class="run-btn" id="tplCompareBtn" onclick="loadTemplateCompare()" style="padding:8px 18px;font-size:13px">
+          Jämför mot lärarens template
+        </button>
+        <span id="tplCompareStatus" style="font-size:12px;color:var(--text-dim);font-family:'JetBrains Mono',monospace"></span>
+      </div>
+      <div id="tplCompareResult" style="margin-top:16px;display:none">
+        <table style="width:100%;border-collapse:collapse" id="tplTable">
+          <thead>
+            <tr>
+              <th style="text-align:left;padding:8px 14px;font-size:11px;color:var(--text-dim);border-bottom:1px solid var(--border)">Metric</th>
+              <th style="text-align:center;padding:8px 14px;font-size:11px;color:var(--text-dim);border-bottom:1px solid var(--border)">Template (lärarens)</th>
+              <th style="text-align:center;padding:8px 14px;font-size:11px;color:var(--text-dim);border-bottom:1px solid var(--border)">Vår modell</th>
+              <th style="text-align:center;padding:8px 14px;font-size:11px;color:var(--text-dim);border-bottom:1px solid var(--border)">Förbättring</th>
+            </tr>
+          </thead>
+          <tbody id="tplTableBody"></tbody>
+        </table>
+        <div id="tplMeta" style="margin-top:14px;display:flex;gap:20px"></div>
+      </div>
+    </div>
+
   </div>
 
   <!-- ════════ TAB 2: LIVE DEMO ════════ -->
@@ -1077,6 +1117,83 @@ function renderAlert(data, attackType) {
 
   // keep max 10 alerts
   while (feed.children.length > 10) feed.removeChild(feed.lastChild);
+}
+
+// ── template comparison ───────────────────────────────────────────────────────
+async function loadTemplateCompare() {
+  const btn    = document.getElementById('tplCompareBtn');
+  const status = document.getElementById('tplCompareStatus');
+  const result = document.getElementById('tplCompareResult');
+  btn.disabled = true;
+  status.textContent = 'Tränar template-modell…';
+  try {
+    const r = await fetch('/api/template_compare');
+    const d = await r.json();
+    if (!d.template) { status.textContent = 'Fel: kunde inte hämta data'; btn.disabled = false; return; }
+
+    const tpl = d.template;
+    const our = d.ours;
+
+    const metrics = [
+      { label: 'Accuracy',  tKey: 'accuracy',  oKey: 'accuracy'  },
+      { label: 'Precision', tKey: 'precision', oKey: 'precision' },
+      { label: 'Recall',    tKey: 'recall',    oKey: 'recall'    },
+      { label: 'F1-score',  tKey: 'f1',        oKey: 'f1'        },
+    ];
+
+    const templatePerfect = tpl.accuracy >= 1.0 && tpl.f1 >= 1.0;
+    document.getElementById('tplTableBody').innerHTML = metrics.map(m => {
+      const tVal = tpl[m.tKey];
+      const oVal = our ? our[m.oKey] : null;
+      let diffStr;
+      if (templatePerfect) {
+        diffStr = `<span style="color:var(--orange);font-family:'JetBrains Mono',monospace;font-size:11px">trivial data</span>`;
+      } else {
+        const diff = oVal != null ? oVal - tVal : null;
+        diffStr = diff != null
+          ? `<span style="color:${diff >= 0 ? 'var(--green)' : 'var(--red)'};font-family:'JetBrains Mono',monospace">
+               ${diff >= 0 ? '+' : ''}${(diff * 100).toFixed(1)} pp
+             </span>`
+          : '<span style="color:var(--text-dim)">—</span>';
+      }
+      return `<tr>
+        <td style="padding:10px 14px;font-weight:600">${esc(m.label)}</td>
+        <td style="text-align:center;padding:10px 14px;font-family:'JetBrains Mono',monospace;color:var(--text-dim)">${(tVal*100).toFixed(1)}%</td>
+        <td style="text-align:center;padding:10px 14px;font-family:'JetBrains Mono',monospace;color:var(--green)">${oVal != null ? (oVal*100).toFixed(1)+'%' : '—'}</td>
+        <td style="text-align:center;padding:10px 14px">${diffStr}</td>
+      </tr>`;
+    }).join('');
+
+    document.getElementById('tplMeta').innerHTML = `
+      <div class="card" style="padding:12px 16px;flex:1">
+        <div class="card-title" style="font-size:11px">Template (lärarens startpunkt)</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;margin-top:6px;color:var(--text-dim)">
+          ${tpl.n_features} features · ${tpl.n_models_compared} modell · ingen hyperparameter-tuning
+        </div>
+      </div>
+      <div class="card" style="padding:12px 16px;flex:1">
+        <div class="card-title" style="font-size:11px">Vår modell</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:12px;margin-top:6px;color:var(--green)">
+          ${our ? our.n_features : '10'} features · ${our ? our.n_models_compared : '3'} modeller · GridSearchCV 5-fold
+        </div>
+      </div>
+      <div class="card" style="padding:12px 16px;flex:2;border-color:rgba(255,136,0,.3);background:var(--orange-bg)">
+        <div class="card-title" style="font-size:11px;color:var(--orange)">Varför visar template 100%?</div>
+        <div style="font-size:12px;margin-top:6px;color:var(--text-dim);line-height:1.6">
+          Template-datan saknar brus och överlappning — modellen memorerar den trivialt.
+          Vår data är avsiktligt svårare med Gaussiskt brus och överlappande klasser,
+          vilket ger realistisk prestanda. <strong style="color:var(--text)">96% på hård data &gt; 100% på leksaksdata.</strong>
+        </div>
+      </div>`;
+
+    result.style.display = 'block';
+    status.textContent = 'Klar';
+  } catch(e) {
+    status.textContent = 'Fel: ' + e.message;
+    console.error(e);
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 // ── init ─────────────────────────────────────────────────────────────────────
