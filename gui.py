@@ -721,7 +721,7 @@ _HTML = """<!DOCTYPE html>
         <div class="card">
           <div class="card-title">attack.py — Robusthetstest</div>
           <div class="attack-step-info">
-            Kör tre robusthetstest mot den tränade modellen:<br>
+            Kör fyra steg mot den tränade modellen:<br>
             <span class="key">1.</span> Enkel evasion-demo (flippar efter 5 steg)<br>
             <span class="key">2.</span> Per-feature test (ingen enskild feature räcker)<br>
             <span class="key">3.</span> Kombinerad perturbation (flippar vid 47,5 %)<br>
@@ -846,12 +846,19 @@ function updateDashboard(m) {
 function updateRobustness(r) {
   const rob = document.getElementById('robCard');
   if (!r.models || r.models.length === 0) return;
-  const maxFlip = Math.max(...r.models.map(m => m.flip_percent_toward_normal || 0));
+  const flipVals = r.models.map(m => m.flip_percent_toward_normal).filter(v => v != null);
+  const minFlip = flipVals.length ? Math.min(...flipVals) : null;
+  const maxFlip = flipVals.length ? Math.max(...flipVals) : null;
   const rows = r.models.map(m => {
     const pct = m.flip_percent_toward_normal;
     const hue = pct == null ? 0 : Math.round((pct / 100) * 120);
     const color = pct == null ? 'var(--text-dim)' : `hsl(${hue},90%,55%)`;
     const barW = pct == null ? 0 : (pct / 100 * 100);
+    let tag = '';
+    if (pct != null && minFlip != null) {
+      if (pct === minFlip) tag = '⚠ Lättast att lura';
+      else if (pct === maxFlip) tag = '✓ Svårast att lura';
+    }
     return `
       <tr>
         <td style="padding:10px 14px;font-weight:600">${esc(m.name)}</td>
@@ -865,7 +872,7 @@ function updateRobustness(r) {
           </div>
         </td>
         <td style="padding:10px 14px;font-size:11px;color:var(--text-dim);font-family:'JetBrains Mono',monospace">
-          ${pct != null ? (pct < 45 ? '⚠ Lättast att lura' : pct > 47 ? '✓ Svårast att lura' : '') : '—'}
+          ${pct != null ? tag : '—'}
         </td>
       </tr>`;
   }).join('');

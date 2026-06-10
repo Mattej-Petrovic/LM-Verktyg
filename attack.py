@@ -16,7 +16,10 @@ Usage:
     python attack.py
 """
 
+import json
 import sys
+from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -24,6 +27,8 @@ import pandas as pd
 from generate_data import generate_dataset, FEATURES
 
 MODEL_PATH = "model.joblib"
+RESULTS_DIR = Path("docs/results")
+ROBUSTNESS_PATH = RESULTS_DIR / "robustness_metrics.json"
 
 # Labels for display
 CLASS_NAMES = {0: "NORMAL", 1: "ATTACK"}
@@ -348,10 +353,36 @@ def main():
 
     # Person C — systematic robustness measurement (VG criterion).
     # Test 1: each feature in isolation. Test 2: combined minimal perturbation.
-    per_feature_robustness_test(pipeline, original_row, df)
-    combined_minimal_perturbation_test(pipeline, original_row, df)
+    per_feature = per_feature_robustness_test(pipeline, original_row, df)
+    combined = combined_minimal_perturbation_test(pipeline, original_row, df)
     # Compare robustness across the three model types Person B evaluates.
-    compare_model_robustness(original_row, df)
+    model_rows = compare_model_robustness(original_row, df)
+
+    # Save the measured numbers so the GUI and docs read live results instead of
+    # stale hand-written values. This keeps the analysis reproducible (VG criterion).
+    save_robustness_metrics(per_feature, combined, model_rows)
+
+
+def save_robustness_metrics(per_feature, combined, model_rows):
+    """Write the robustness measurements to docs/results/robustness_metrics.json."""
+    metrics = {
+        "per_feature": [
+            {"feature": feat, "flip_percent_of_normal_range": pct}
+            for feat, pct in (per_feature or [])
+        ],
+        "combined": combined,
+        "models": [
+            {
+                "name": name,
+                "test_accuracy": round(float(acc), 4),
+                "flip_percent_toward_normal": flip_pct,
+            }
+            for name, acc, flip_pct in (model_rows or [])
+        ],
+    }
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    ROBUSTNESS_PATH.write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
+    print(f"\nRobustness metrics saved to: {ROBUSTNESS_PATH}")
 
 
 if __name__ == "__main__":
