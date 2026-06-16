@@ -49,15 +49,20 @@ _job_running = False
 
 def _run_script(script: str, *args: str) -> None:
     global _job_running
-    cmd = [VENV_PYTHON, str(BASE_DIR / script), *args]
+    cmd = [VENV_PYTHON, "-u", str(BASE_DIR / script), *args]
     try:
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
         proc = subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            bufsize=1,
             cwd=str(BASE_DIR),
+            env=env,
         )
+        _job_queue.put(f"$ {' '.join(cmd)}")
         for line in proc.stdout:
             _job_queue.put(line.rstrip())
         proc.wait()
@@ -942,11 +947,20 @@ async function runScript(script) {
   termWrap.style.display = 'block';
   progWrap.style.display = 'block';
   termBody.innerHTML     = '';
+  termBody.innerHTML     = `<div class="t-dim">Startar ${script}.py…</div>`;
   btn.disabled           = true;
   _currentScript         = script;
 
   const resp = await fetch('/api/run/' + script, { method: 'POST' });
-  if (!resp.ok) { btn.disabled = false; progWrap.style.display = 'none'; return; }
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({error: 'HTTP ' + resp.status}));
+    const div = document.createElement('div');
+    div.innerHTML = termColor('ERROR: ' + (err.error || 'Kunde inte starta jobbet'));
+    termBody.appendChild(div);
+    btn.disabled = false;
+    progWrap.style.display = 'none';
+    return;
+  }
 
   // poll every 2 s — no SSE, no timeout issues
   if (_pollTimer) clearInterval(_pollTimer);
@@ -1002,7 +1016,7 @@ function showRobSummary() {
     if (!r.models) return;
     const rows = r.models.map(m => {
       const pct = m.flip_percent_toward_normal;
-      const color = pct < 45 ? 'var(--red)' : pct > 47 ? 'var(--green)' : 'var(--orange)';
+      const color = pct == null ? 'var(--text-dim)' : pct < 45 ? 'var(--red)' : pct > 47 ? 'var(--green)' : 'var(--orange)';
       return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--border);font-family:'JetBrains Mono',monospace;font-size:12px">
         <span>${esc(m.name)}</span>
         <span style="color:${color}">${pct != null ? pct.toFixed(1)+' %' : '—'}</span>
